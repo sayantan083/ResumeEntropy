@@ -18,14 +18,14 @@ You can use this extension completely free by loading it in "Developer Mode".
     *   Click the **"Load unpacked"** button that appears in the top-left.
 4.  **Select Folder**:
     *   Navigate to the folder where this project is saved:
-    *   `C:\Users\dell\.gemini\antigravity\scratch\job-application-extension`
+    *   `C:\Users\dell\job-application-extension`
     *   Click **Select Folder**.
 
 ## How to Use
 1.  **Setup**:
     *   Click the extension icon (puzzle piece) and pin "Resume Entropy".
     *   Right-click the icon and select **Options**.
-    *   Obtain an **OpenAI API Key** or a **Google Gemini API Key** (Free tier available at [aistudio.google.com](https://aistudio.google.com/)).
+    *   Obtain an **OpenAI API Key** or a **Google Gemini API Key**.
     *   Enter your API Key and paste your **Base Resume**. Click **Save**.
 2.  **Generate**:
     *   Go to any job posting (LinkedIn, Indeed, etc.).
