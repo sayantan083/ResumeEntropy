@@ -4,31 +4,62 @@ console.log("--- sidepanel.js LOADED ---");
 let currentUserResume = "";
 let currentConfig = {};
 
-// Initialize
-document.addEventListener("DOMContentLoaded", async () => {
-  console.log("--- DOMContentLoaded Fired ---");
-  // Check settings
+function showError(msg) {
+  const el = document.getElementById("errorMsg");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+}
+
+function clearError() {
+  const el = document.getElementById("errorMsg");
+  el.textContent = "";
+  el.classList.add("hidden");
+}
+
+async function loadSettings() {
   const data = await chrome.storage.local.get([
     "apiKey",
     "userResume",
     "provider",
+    "openrouterModel",
     "lmstudioModel",
     "lmstudioUrl",
   ]);
 
-  // Basic validation: need resume. API key needed only if not using LM Studio.
-  if (!data.userResume) {
-    document.getElementById("setupWarning").classList.remove("hidden");
-    document.getElementById("generateBtn").disabled = true;
+  const provider = data.provider || "openai";
+  const needsApiKey = provider !== "lmstudio";
+  const setupWarning = document.getElementById("setupWarning");
+  const generateBtn = document.getElementById("generateBtn");
+
+  if (!data.userResume || (needsApiKey && !data.apiKey)) {
+    setupWarning.classList.remove("hidden");
+    generateBtn.disabled = true;
+    currentUserResume = "";
+    currentConfig = {};
   } else {
+    setupWarning.classList.add("hidden");
+    generateBtn.disabled = false;
     currentUserResume = data.userResume;
     currentConfig = {
       apiKey: data.apiKey,
-      provider: data.provider || "openai",
+      provider,
+      openrouterModel: data.openrouterModel || "meta-llama/llama-3.3-70b-instruct:free",
       lmstudioModel: data.lmstudioModel || "gemma3:1b",
       lmstudioUrl: data.lmstudioUrl || "http://localhost:1234",
     };
   }
+}
+
+// Initialize
+document.addEventListener("DOMContentLoaded", async () => {
+  console.log("--- DOMContentLoaded Fired ---");
+
+  await loadSettings();
+
+  // Re-check settings whenever they are saved from the options page
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local") loadSettings();
+  });
 
   // Event Listeners
   document.getElementById("openOptions").addEventListener("click", (e) => {
@@ -57,6 +88,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 });
 
 async function handleGenerate() {
+  clearError();
   const btn = document.getElementById("generateBtn");
   btn.disabled = true;
   btn.textContent = "Extracting...";
@@ -201,7 +233,7 @@ async function handleGenerate() {
       addResultTab("Email", emailContent, isFirst);
     }
   } catch (err) {
-    alert("Error: " + err.message);
+    showError("Error: " + err.message);
   } finally {
     btn.disabled = false;
     btn.textContent = "Generate Documents";
@@ -222,21 +254,140 @@ function copyContent() {
   setTimeout(() => (btn.textContent = originalText), 1500);
 }
 
+function stripInlineMarkdown(text) {
+  return text
+    .replace(/\*\*\*(.*?)\*\*\*/g, "$1")
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/\*(.*?)\*/g, "$1")
+    .replace(/__(.*?)__/g, "$1")
+    .replace(/_(.*?)_/g, "$1")
+    .replace(/`(.*?)`/g, "$1");
+}
+
 function exportToPDF() {
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF();
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
 
-  const content = document.getElementById("contentArea").textContent;
-  const activeTab = document.querySelector(".tab.active").textContent;
+  const rawContent = document.getElementById("contentArea").textContent;
+  const activeTab = document.querySelector(".tab.active")?.textContent || "Document";
 
-  // Split text to fit page
-  const splitText = doc.splitTextToSize(content, 180);
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const mL = 18, mR = 18, mTop = 18, mBot = 15;
+  const textW = pageW - mL - mR;
 
-  doc.setFontSize(16);
-  doc.text(activeTab, 10, 10);
+  let y = mTop;
 
-  doc.setFontSize(12);
-  doc.text(splitText, 10, 20);
+  const checkBreak = (needed = 6) => {
+    if (y + needed > pageH - mBot) {
+      doc.addPage();
+      y = mTop;
+    }
+  };
+
+  const lines = rawContent.split("\n");
+
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i].trimEnd();
+
+    if (raw.startsWith("# ")) {
+      // H1 — name / document title, centered large
+      const text = stripInlineMarkdown(raw.slice(2).trim());
+      checkBreak(14);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(20);
+      doc.setTextColor(20, 20, 20);
+      doc.text(text, pageW / 2, y, { align: "center" });
+      y += 9;
+
+    } else if (raw.startsWith("## ")) {
+      // H2 — section header with rule
+      const text = stripInlineMarkdown(raw.slice(3).trim()).toUpperCase();
+      checkBreak(12);
+      y += 3;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9.5);
+      doc.setTextColor(50, 50, 50);
+      doc.text(text, mL, y);
+      y += 2;
+      doc.setDrawColor(80, 80, 80);
+      doc.setLineWidth(0.5);
+      doc.line(mL, y, pageW - mR, y);
+      y += 5;
+      doc.setTextColor(20, 20, 20);
+
+    } else if (raw.startsWith("### ")) {
+      // H3 — job title / institution line
+      const text = stripInlineMarkdown(raw.slice(4).trim());
+      checkBreak(8);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10.5);
+      doc.setTextColor(20, 20, 20);
+      const wrapped = doc.splitTextToSize(text, textW);
+      wrapped.forEach((wl) => { checkBreak(6); doc.text(wl, mL, y); y += 5.5; });
+
+    } else if (raw.match(/^\*[^*]/) && raw.match(/[^*]\*$/) || raw.match(/^\*\S+\*$/)) {
+      // *italic* line — dates, locations
+      const text = stripInlineMarkdown(raw.trim());
+      checkBreak(5);
+      doc.setFont("helvetica", "italic");
+      doc.setFontSize(9.5);
+      doc.setTextColor(90, 90, 90);
+      doc.text(text, mL, y);
+      y += 4.5;
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(20, 20, 20);
+
+    } else if (raw.match(/^[-*•+]\s+/)) {
+      // Bullet point — use plain hyphen, unicode bullet breaks jsPDF WinAnsi encoding
+      const text = stripInlineMarkdown(raw.replace(/^[-*\u2022+\u2013]\s+/, "").trim());
+      checkBreak(5);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10);
+      doc.setTextColor(30, 30, 30);
+      const wrapped = doc.splitTextToSize(text, textW - 6);
+      wrapped.forEach((wl, idx) => {
+        checkBreak(5);
+        if (idx === 0) doc.text("-", mL + 1, y);
+        doc.text(wl, mL + 5, y);
+        y += 5;
+      });
+
+    } else if (raw.trim() === "") {
+      // Blank line — small vertical gap
+      y += 2.5;
+
+    } else if (raw.match(/^---+$/) || raw.match(/^\*\*\*+$/) || raw.match(/^___+$/)) {
+      // Horizontal rule
+      checkBreak(5);
+      doc.setDrawColor(180, 180, 180);
+      doc.setLineWidth(0.3);
+      doc.line(mL, y, pageW - mR, y);
+      y += 4;
+
+    } else {
+      // Regular text — contact lines, key: value lines, paragraphs
+      const text = stripInlineMarkdown(raw.trim());
+      if (!text) { y += 2; continue; }
+      checkBreak(6);
+
+      // Contact/separator lines with | → center them
+      if (text.includes(" | ") && i < 5) {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(9.5);
+        doc.setTextColor(60, 60, 60);
+        doc.text(text, pageW / 2, y, { align: "center" });
+        y += 5;
+      } else {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(10);
+        doc.setTextColor(30, 30, 30);
+        const wrapped = doc.splitTextToSize(text, textW);
+        wrapped.forEach((wl) => { checkBreak(5); doc.text(wl, mL, y); y += 5; });
+      }
+      doc.setTextColor(20, 20, 20);
+    }
+  }
 
   doc.save(`${activeTab.replace(/\s+/g, "_")}_ResumeEntropy.pdf`);
 }

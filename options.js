@@ -2,6 +2,7 @@
 const saveOptions = () => {
   const provider = document.getElementById("provider").value;
   const apiKey = document.getElementById("apiKey").value;
+  const openrouterModel = document.getElementById("openrouterModel").value;
   const lmstudioModel = document.getElementById("lmstudioModel").value;
   const lmstudioUrl = document.getElementById("lmstudioUrl").value;
   const userResume = document.getElementById("userResume").value;
@@ -10,6 +11,7 @@ const saveOptions = () => {
     {
       provider,
       apiKey,
+      openrouterModel,
       lmstudioModel,
       lmstudioUrl,
       userResume,
@@ -28,6 +30,7 @@ const restoreOptions = () => {
     {
       provider: "openai",
       apiKey: "",
+      openrouterModel: "meta-llama/llama-3.3-70b-instruct:free",
       lmstudioModel: "gemma3:1b",
       lmstudioUrl: "http://localhost:1234",
       userResume: "",
@@ -35,6 +38,7 @@ const restoreOptions = () => {
     (items) => {
       document.getElementById("provider").value = items.provider;
       document.getElementById("apiKey").value = items.apiKey;
+      document.getElementById("openrouterModel").value = items.openrouterModel;
       document.getElementById("lmstudioModel").value = items.lmstudioModel;
       document.getElementById("lmstudioUrl").value = items.lmstudioUrl;
       document.getElementById("userResume").value = items.userResume;
@@ -46,13 +50,20 @@ const restoreOptions = () => {
 
 const toggleSections = (provider) => {
   const apiKeySection = document.getElementById("apiKeySection");
+  const openrouterSection = document.getElementById("openrouterSection");
   const lmstudioSection = document.getElementById("lmstudioSection");
 
   if (provider === "lmstudio") {
     apiKeySection.classList.add("hidden");
+    openrouterSection.classList.add("hidden");
     lmstudioSection.classList.remove("hidden");
+  } else if (provider === "openrouter") {
+    apiKeySection.classList.remove("hidden");
+    openrouterSection.classList.remove("hidden");
+    lmstudioSection.classList.add("hidden");
   } else {
     apiKeySection.classList.remove("hidden");
+    openrouterSection.classList.add("hidden");
     lmstudioSection.classList.add("hidden");
   }
 };
